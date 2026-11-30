@@ -1,12 +1,12 @@
 # CLICK & TAP | Flutter mobile application
 
 ---
-# Academic data
+## Academic data
 
-## Tecnológico de Software
-## Frontend development and mobile applications
-## Teacher Rodrigo Gaxiola
-## Student Giovana Díaz
+- Tecnológico de Software
+- Frontend development and mobile applications
+- Teacher Rodrigo Gaxiola
+- Student Giovana Díaz
 
 ---
 
