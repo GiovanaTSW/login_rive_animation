@@ -1,0 +1,140 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../core/strings.dart';
+import '../services/api_service.dart';
+import '../services/cart.dart';
+import '../theme/ct_theme.dart';
+import '../widgets/ui.dart';
+import 'admin_screen.dart';
+import 'login_screen.dart';
+import 'welcome_screen.dart';
+
+/// Perfil de Firebase, preferencias y sesión.
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  void _leave(BuildContext context, Widget screen) {
+    cart.clear();
+    ApiService.adminLogout();
+    Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => screen), (_) => false);
+  }
+
+  Future<void> _signOut(BuildContext context) async {
+    if (!await confirm(context, title: tr('outQ'), body: tr('outD'), yes: tr('yesOut'))) return;
+    await FirebaseAuth.instance.signOut();
+    if (context.mounted) _leave(context, const LoginScreen());
+  }
+
+  Future<void> _deleteAccount(BuildContext context) async {
+    if (!await confirm(context, title: tr('delQ'), body: tr('delD'), yes: tr('delYes'), danger: true)) return;
+    try {
+      await FirebaseAuth.instance.currentUser?.delete();
+      if (context.mounted) _leave(context, const WelcomeScreen());
+    } on FirebaseAuthException catch (e) {
+      if (context.mounted) {
+        showMessage(context, tr(e.code == 'requires-recent-login' ? 'delRecent' : 'h500'), error: true);
+      }
+    }
+  }
+
+  Widget _card(BuildContext context, List<Widget> children) => Card(
+        elevation: 0,
+        color: context.ct.surface,
+        shape: RoundedRectangleBorder(borderRadius: tagRadius(), side: BorderSide(color: context.ct.border)),
+        child: Column(children: children),
+      );
+
+  Widget _profile(BuildContext context, User? user) {
+    final email = user?.email ?? '';
+    final name = (user?.displayName?.isNotEmpty ?? false) ? user!.displayName! : email.split('@').first;
+    final initial = name.isEmpty ? '?' : name.substring(0, 1).toUpperCase();
+    final created = user?.metadata.creationTime;
+    String two(int n) => n.toString().padLeft(2, '0');
+
+    return _card(context, [
+      Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: tagRadius(20),
+              child: Container(
+                width: 56,
+                height: 56,
+                color: CT.indigo,
+                alignment: Alignment.center,
+                child: user?.photoURL == null
+                    ? Text(initial,
+                        style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800))
+                    : Image.network(
+                        user!.photoURL!,
+                        width: 56,
+                        height: 56,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Text(initial, style: const TextStyle(color: Colors.white)),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text(email, style: TextStyle(color: context.ct.muted, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  SelectableText('${tr('uid')}: ${user?.uid ?? '-'}',
+                      style: TextStyle(color: context.ct.muted, fontSize: 11)),
+                  if (created != null)
+                    Text('${tr('since')}: ${two(created.day)}/${two(created.month)}/${created.year}',
+                        style: TextStyle(color: context.ct.muted, fontSize: 11)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+        children: [
+          CurvedHeader(title: tr('settings')),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
+              children: [
+                _profile(context, FirebaseAuth.instance.currentUser),
+                _card(context, [
+                  ListTile(title: Text(tr('language')), trailing: const LanguageSwitch()),
+                  ListTile(title: Text(tr('theme')), trailing: const ThemeSwitch()),
+                ]),
+                _card(context, [
+                  ListTile(
+                    leading: const Icon(Icons.admin_panel_settings_outlined),
+                    title: Text(tr('adminPanel')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => openAdmin(context),
+                  ),
+                ]),
+                _card(context, [
+                  ListTile(
+                    leading: const Icon(Icons.logout),
+                    title: Text(tr('logout')),
+                    onTap: () => _signOut(context),
+                  ),
+                  ListTile(
+                    leading: Icon(Icons.delete_forever_outlined, color: context.ct.danger),
+                    title: Text(tr('delAcc'), style: TextStyle(color: context.ct.danger)),
+                    onTap: () => _deleteAccount(context),
+                  ),
+                ]),
+              ],
+            ),
+          ),
+        ],
+      );
+}
