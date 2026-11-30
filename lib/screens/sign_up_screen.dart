@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../core/strings.dart';
 import '../theme/ct_theme.dart';
+import '../widgets/rive_bear.dart';
+import '../widgets/ui.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -15,31 +20,29 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _email = TextEditingController();
   final _pass = TextEditingController();
   final _confirm = TextEditingController();
+  final _bear = RiveBearController();
   bool _loading = false;
 
-  static final _passRe =
-      RegExp(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$');
+  static final _passRe = RegExp(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$');
 
   String? _validateEmail(String? v) {
     final e = (v ?? '').trim().toLowerCase();
-    if (e.isEmpty) return 'El correo es obligatorio';
-    if (!RegExp(r'^[^\s@]+@tecdesoftware\.edu\.mx$').hasMatch(e)) {
-      return 'Debe terminar en @tecdesoftware.edu.mx';
-    }
+    if (e.isEmpty) return tr('suEmailReq');
+    if (!RegExp(r'^[^\s@]+@tecdesoftware\.edu\.mx$').hasMatch(e)) return tr('suDomain');
     return null;
   }
 
-  String? _validatePass(String? v) => _passRe.hasMatch(v ?? '')
-      ? null
-      : 'Mín. 8 caracteres con mayúscula, minúscula, número y símbolo';
+  String? _validatePass(String? v) => _passRe.hasMatch(v ?? '') ? null : tr('suPass');
 
-  String? _validateConfirm(String? v) =>
-      v == _pass.text ? null : 'Las contraseñas no coinciden';
+  String? _validateConfirm(String? v) => v == _pass.text ? null : tr('noMatch');
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) {
+      _bear.fail();
+      return;
+    }
     setState(() => _loading = true);
-    final messenger = ScaffoldMessenger.of(context);
     try {
       await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: _email.text.trim().toLowerCase(),
@@ -47,15 +50,24 @@ class _SignUpScreenState extends State<SignUpScreen> {
       );
       // createUser inicia sesión automáticamente: cerrarla y volver al login.
       await FirebaseAuth.instance.signOut();
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Cuenta creada. Inicia sesión.')),
-      );
-      if (mounted) Navigator.pop(context);
+      _bear.success();
+      await Future.delayed(const Duration(milliseconds: 1200));
+      if (!mounted) return;
+      showMessage(context, tr('created'));
+      Navigator.pop(context);
     } on FirebaseAuthException catch (e) {
-      final msg = e.code == 'email-already-in-use'
-          ? 'Ese correo ya está registrado'
-          : 'No se pudo crear la cuenta';
-      messenger.showSnackBar(SnackBar(content: Text(msg)));
+      _bear.fail();
+      if (mounted) {
+        showMessage(
+          context,
+          tr(switch (e.code) {
+            'email-already-in-use' => 'emailUsed',
+            'network-request-failed' => 'offline',
+            _ => 'createFail',
+          }),
+          error: true,
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -66,69 +78,68 @@ class _SignUpScreenState extends State<SignUpScreen> {
     _email.dispose();
     _pass.dispose();
     _confirm.dispose();
+    _bear.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Crear cuenta')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Form(
-          key: _formKey,
-          child: Column(children: [
-            TextFormField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              validator: _validateEmail,
-              decoration: const InputDecoration(
-                hintText: 'correo@tecdesoftware.edu.mx',
-                prefixIcon: Icon(Icons.email),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _pass,
-              obscureText: true,
-              validator: _validatePass,
-              decoration: const InputDecoration(
-                hintText: 'Contraseña',
-                prefixIcon: Icon(Icons.lock),
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '• 8+ caracteres  • Mayúscula  • Minúscula  • Número  • Símbolo',
-                style: TextStyle(fontSize: 12, color: CT.midnight),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _confirm,
-              obscureText: true,
-              validator: _validateConfirm,
-              decoration: const InputDecoration(
-                hintText: 'Confirmar contraseña',
-                prefixIcon: Icon(Icons.lock_outline),
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: FilledButton(
-                onPressed: _loading ? null : _submit,
-                child: _loading
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('Registrarme'),
-              ),
-            ),
-          ]),
+  Widget _field(TextEditingController controller, String hint, IconData icon,
+          String? Function(String?) validator,
+          {bool secret = false}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Focus(
+          onFocusChange: (focused) => _bear.handsUp(focused && secret),
+          child: TextFormField(
+            controller: controller,
+            obscureText: secret,
+            validator: validator,
+            keyboardType: secret ? null : TextInputType.emailAddress,
+            onChanged: secret ? null : _bear.look,
+            decoration: InputDecoration(hintText: hint, prefixIcon: Icon(icon)),
+          ),
         ),
-      ),
-    );
-  }
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Row(children: [CTBackButton(), Spacer(), LanguageSwitch()]),
+                      SizedBox(height: 180, child: RiveBear(controller: _bear)),
+                      Text(tr('suTitle'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 14),
+                      _field(_email, 'correo@tecdesoftware.edu.mx', Icons.email_outlined, _validateEmail),
+                      _field(_pass, tr('password'), Icons.lock_outline, _validatePass, secret: true),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(tr('suRules'), style: TextStyle(fontSize: 12, color: context.ct.muted)),
+                      ),
+                      _field(_confirm, tr('confirmPass'), Icons.lock_outline, _validateConfirm, secret: true),
+                      const SizedBox(height: 10),
+                      FilledButton(
+                        onPressed: _loading ? null : _submit,
+                        child: _loading
+                            ? const SizedBox.square(
+                                dimension: 22, child: CircularProgressIndicator(strokeWidth: 3))
+                            : Text(tr('signupBtn')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }
