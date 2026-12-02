@@ -1,12 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../core/session.dart';
 import '../core/strings.dart';
-import '../services/api_service.dart';
 import '../services/cart.dart';
 import '../theme/ct_theme.dart';
 import '../widgets/ui.dart';
-import 'admin_screen.dart';
 import 'login_screen.dart';
 import 'welcome_screen.dart';
 
@@ -16,7 +15,6 @@ class SettingsScreen extends StatelessWidget {
 
   void _leave(BuildContext context, Widget screen) {
     cart.clear();
-    ApiService.adminLogout();
     Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => screen), (_) => false);
   }
 
@@ -90,6 +88,8 @@ class SettingsScreen extends StatelessWidget {
                   if (created != null)
                     Text('${tr('since')}: ${two(created.day)}/${two(created.month)}/${created.year}',
                         style: TextStyle(color: context.ct.muted, fontSize: 11)),
+                  const SizedBox(height: 8),
+                  _rolePill(),
                 ],
               ),
             ),
@@ -99,10 +99,29 @@ class SettingsScreen extends StatelessWidget {
     ]);
   }
 
+  /// Etiqueta del rol (Administrador o Cliente) con la forma de etiqueta del diseño.
+  Widget _rolePill() {
+    final admin = roleFor(FirebaseAuth.instance.currentUser) == AppRole.admin;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: const BoxDecoration(
+        color: CT.indigo,
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(8),
+          topRight: Radius.circular(8),
+          bottomLeft: Radius.circular(8),
+          bottomRight: Radius.circular(2),
+        ),
+      ),
+      child: Text(tr(admin ? 'roleA' : 'roleC'),
+          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Column(
         children: [
-          CurvedHeader(title: tr('settings')),
+          CurveHeader(title: tr('settings')),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
@@ -111,14 +130,6 @@ class SettingsScreen extends StatelessWidget {
                 _card(context, [
                   ListTile(title: Text(tr('language')), trailing: const LanguageSwitch()),
                   ListTile(title: Text(tr('theme')), trailing: const ThemeSwitch()),
-                ]),
-                _card(context, [
-                  ListTile(
-                    leading: const Icon(Icons.admin_panel_settings_outlined),
-                    title: Text(tr('adminPanel')),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => openAdmin(context),
-                  ),
                 ]),
                 _card(context, [
                   ListTile(

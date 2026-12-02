@@ -5,18 +5,67 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'brand_paths.dart';
 
-/// Estados de la mascota.
-enum TapiMood { idle, hide, ok, fail }
+/// Estados de la mascota. `checking` = mira el campo de correo mientras se escribe.
+enum TapiMood { idle, checking, hide, ok, fail }
+
+/// Estado compartido de Tapi para Inicio de sesión y Registro (equivale a los inputs
+/// `isChecking`, `numLook`, `isHandsUp`, `trigSuccess` y `trigFail` de la máquina de estados del oso Rive).
+///
+/// Orden de prioridad: resultado (ok / fail) > manos arriba > mirando el correo > reposo.
+class TapiController extends ChangeNotifier {
+  bool _checking = false;
+  bool _handsUp = false;
+  double _look = 0;
+  TapiMood? _result;
+
+  TapiMood get mood =>
+      _result ?? (_handsUp ? TapiMood.hide : (_checking ? TapiMood.checking : TapiMood.idle));
+
+  /// 0 a 100: hacia dónde mira según lo escrito.
+  double get look => _look;
+
+  void _set({bool? checking, bool? handsUp, double? look, TapiMood? result, bool clearResult = false}) {
+    _checking = checking ?? _checking;
+    _handsUp = handsUp ?? _handsUp;
+    _look = look ?? _look;
+    _result = clearResult ? null : (result ?? _result);
+    notifyListeners();
+  }
+
+  /// El correo gana o pierde el foco. Al perderlo, Tapi deja de mirar y vuelve al centro.
+  void onEmailFocus(bool focused) => focused
+      ? _set(checking: true, handsUp: false, clearResult: true)
+      : _set(checking: false, look: 0);
+
+  /// Cada letra del correo: Tapi sigue el texto con la mirada (1.5 por carácter, máximo 100).
+  void onEmailChanged(String value) =>
+      _set(checking: true, handsUp: false, look: (value.length * 1.5).clamp(0, 100).toDouble(), clearResult: true);
+
+  /// Contraseña con foco: Tapi se tapa los ojos. Primero se apaga `checking`, luego se levantan las manos.
+  void onPasswordFocus(bool focused) => focused
+      ? _set(checking: false, look: 0, handsUp: true, clearResult: true)
+      : _set(handsUp: false);
+
+  /// Resultados: antes de celebrar o negar se apagan `checking` y `handsUp`.
+  void success() => _set(checking: false, handsUp: false, look: 0, result: TapiMood.ok);
+
+  void fail() => _set(checking: false, handsUp: false, look: 0, result: TapiMood.fail);
+
+  /// Quita el resultado anterior (por ejemplo, al volver a intentar).
+  void reset() => _set(checking: false, handsUp: false, look: 0, clearResult: true);
+}
 
 /// Tapi: flota siempre, salta al acertar y niega al fallar.
+/// Se controla con [mood] fijo o, para formularios, con un [TapiController].
 class Tapi extends StatefulWidget {
-  const Tapi({super.key, this.mood = TapiMood.idle, this.prop = 'key', this.size = 150});
+  const Tapi({super.key, this.mood = TapiMood.idle, this.prop = 'key', this.size = 150, this.controller});
 
   final TapiMood mood;
 
   /// plaque, key, sticker, phone, mail o search.
   final String prop;
   final double size;
+  final TapiController? controller;
 
   @override
   State<Tapi> createState() => _TapiState();
@@ -26,44 +75,84 @@ class _TapiState extends State<Tapi> with TickerProviderStateMixin {
   late final _float =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat(reverse: true);
   late final _react = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
+  late TapiMood _last = _mood;
+
+  TapiMood get _mood => widget.controller?.mood ?? widget.mood;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller?.addListener(_reactToMood);
+  }
 
   @override
   void didUpdateWidget(Tapi old) {
     super.didUpdateWidget(old);
-    if (old.mood != widget.mood && (widget.mood == TapiMood.ok || widget.mood == TapiMood.fail)) {
-      _react.forward(from: 0);
+    if (old.controller != widget.controller) {
+      old.controller?.removeListener(_reactToMood);
+      widget.controller?.addListener(_reactToMood);
     }
+    _reactToMood();
+  }
+
+  /// Salta o niega solo en el momento en que cambia a ok o fail.
+  void _reactToMood() {
+    final mood = _mood;
+    if (mood != _last && (mood == TapiMood.ok || mood == TapiMood.fail)) _react.forward(from: 0);
+    _last = mood;
   }
 
   @override
   void dispose() {
+    widget.controller?.removeListener(_reactToMood);
     _float.dispose();
     _react.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final picture = SvgPicture.string(_svg(widget.mood, widget.prop), width: widget.size, height: widget.size);
+  Widget _view(TapiMood mood, double look) {
+    // Pupilas: de izquierda (0) a derecha (100), siempre un poco hacia abajo, hacia el campo.
+    final dx = mood == TapiMood.checking ? ((look / 100 * 2 - 1) * 5).round() : 0;
+    final dy = mood == TapiMood.checking ? 5 : 0;
+    final picture = SvgPicture.string(_svg(mood, widget.prop, dx: dx, dy: dy), width: widget.size, height: widget.size);
     return Semantics(
       label: 'Tapi',
       child: AnimatedBuilder(
         animation: Listenable.merge([_float, _react]),
         builder: (context, child) {
           final t = _react.value;
-          var dx = 0.0;
-          var dy = -5 * Curves.easeInOut.transform(_float.value);
-          if (widget.mood == TapiMood.ok) dy -= 18 * math.sin(math.pi * t);
-          if (widget.mood == TapiMood.fail) dx = 10 * math.sin(math.pi * 4 * t) * (1 - t);
-          return Transform.translate(offset: Offset(dx, dy), child: child);
+          var x = 0.0;
+          var y = -5 * Curves.easeInOut.transform(_float.value);
+          if (mood == TapiMood.ok) y -= 18 * math.sin(math.pi * t);
+          if (mood == TapiMood.fail) x = 10 * math.sin(math.pi * 4 * t) * (1 - t);
+          return Transform.translate(offset: Offset(x, y), child: child);
         },
         child: picture,
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    if (controller == null) return _view(widget.mood, 0);
+    return ListenableBuilder(listenable: controller, builder: (_, _) => _view(controller.mood, controller.look));
+  }
 }
 
-String _svg(TapiMood mood, String prop) {
+/// Tapi pequeño y sin animación, para avatares de burbujas de chat.
+class TapiAvatar extends StatelessWidget {
+  const TapiAvatar({super.key, this.size = 34});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: SvgPicture.string(_svg(TapiMood.idle, ''), width: size, height: size),
+      );
+}
+
+String _svg(TapiMood mood, String prop, {int dx = 0, int dy = 0}) {
   final ok = mood == TapiMood.ok;
   final fail = mood == TapiMood.fail;
   final hide = mood == TapiMood.hide;
@@ -78,8 +167,9 @@ String _svg(TapiMood mood, String prop) {
   final eyes = ok
       ? '<path d="M68 101q11-16 22 0M110 101q11-16 22 0" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>'
       : '<ellipse cx="79" cy="98" rx="15" ry="18" fill="#fff"/><ellipse cx="121" cy="98" rx="15" ry="18" fill="#fff"/>'
+          '<g transform="translate($dx $dy)">'
           '<circle cx="81" cy="101" r="9.5" fill="#161E38"/><circle cx="119" cy="101" r="9.5" fill="#161E38"/>'
-          '<circle cx="85" cy="97" r="3.5" fill="#fff"/><circle cx="123" cy="97" r="3.5" fill="#fff"/>';
+          '<circle cx="85" cy="97" r="3.5" fill="#fff"/><circle cx="123" cy="97" r="3.5" fill="#fff"/></g>';
 
   final mouth = ok
       ? '<path d="M85 119q15 24 30 0z" fill="#161E38"/>'

@@ -1,12 +1,17 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../core/strings.dart';
 import '../models/product.dart';
 import '../services/api_service.dart';
+import '../services/storage_service.dart';
 import '../theme/ct_theme.dart';
 import '../widgets/ui.dart';
 
 /// Crear (POST) o editar (PUT + PATCH de existencias) un producto.
+/// La imagen se elige de la galería y se sube a Supabase Storage al guardar; también se puede pegar una URL.
 /// Al guardar regresa la clave del mensaje de éxito.
 class ProductFormScreen extends StatefulWidget {
   const ProductFormScreen({super.key, this.product});
@@ -30,6 +35,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late final TextEditingController _customMaterial;
   Map<String, String> _errors = {};
   bool _saving = false;
+  String _stage = 'saving';
+  Uint8List? _pickedBytes;
+  String? _pickedExt;
 
   @override
   void initState() {
@@ -59,7 +67,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     final description = _description.text.trim();
     final variant = _variant.text.trim();
 
-    if (!(url.startsWith('https://') || url.startsWith('http://')) || url.length > 500) errors['image'] = 'eImg';
+    final validUrl = (url.startsWith('https://') || url.startsWith('http://')) && url.length <= 500;
+    if (_pickedBytes == null && !validUrl) errors['image'] = 'eImg';
     if (_name.text.trim().isEmpty) errors['name'] = 'eName';
     if (price == null || !price.isFinite || price <= 0 || price > 99999999) errors['price'] = 'ePrice';
     if (_type == null) errors['type'] = 'eCat';
@@ -68,6 +77,27 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     if (stock == null || stock < 0) errors['stock'] = 'eStock';
     if (description.length < 10 || description.length > 2000) errors['description'] = 'eDesc';
     return errors;
+  }
+
+  Future<void> _pickImage() async {
+    try {
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600);
+      if (file == null) return;
+      final ext = StorageService.extensionFor(file.name, file.mimeType);
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      if (ext == null || bytes.length > StorageService.maxBytes) {
+        setState(() => _errors['image'] = 'eImgType');
+        return;
+      }
+      setState(() {
+        _pickedBytes = bytes;
+        _pickedExt = ext;
+        _errors.remove('image');
+      });
+    } catch (_) {
+      if (mounted) showMessage(context, tr('uploadFail'), error: true);
+    }
   }
 
   Future<void> _save() async {
@@ -81,7 +111,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       'description': _description.text.trim(),
       'type': _type,
       'price': double.parse(_price.text.trim().replaceAll(',', '.')),
-      'imageUrl': _image.text.trim(),
       'material': _material == 'Otros' && custom.isNotEmpty ? custom : _material,
       'variant': _type == 'OTHER' ? _variant.text.trim() : null,
       'customizable': p?.customizable ?? true,
@@ -89,8 +118,20 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     };
     final stock = int.parse(_stock.text.trim());
 
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _stage = _pickedBytes != null ? 'uploading' : 'saving';
+    });
     try {
+      if (_pickedBytes != null) {
+        // Primero la imagen: si falla, no se guarda nada.
+        final url = await StorageService.uploadProductImage(_pickedBytes!, _pickedExt!);
+        // Si el guardado falla después, un reintento reutiliza esta URL en vez de subirla otra vez.
+        _image.text = url;
+        _pickedBytes = null;
+        if (mounted) setState(() => _stage = 'saving');
+      }
+      data['imageUrl'] = _image.text.trim();
       if (p == null) {
         await ApiService.createProduct({...data, 'stock': stock});
       } else {
@@ -132,7 +173,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   Widget build(BuildContext context) => Scaffold(
         body: Column(
           children: [
-            CurvedHeader(title: tr(p == null ? 'newP' : 'editP'), showBack: true),
+            CurveHeader(title: tr(p == null ? 'newP' : 'editP'), showBack: true),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
@@ -142,10 +183,35 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                     Center(
                       child: ClipRRect(
                         borderRadius: tagRadius(),
-                        child: SizedBox.square(dimension: 150, child: ProductImage(url: _image.text.trim())),
+                        child: SizedBox.square(
+                          dimension: 150,
+                          child: _pickedBytes != null
+                              ? Image.memory(_pickedBytes!, fit: BoxFit.cover)
+                              : ProductImage(url: _image.text.trim()),
+                        ),
                       ),
                     ),
-                    _field('image', tr('fImage'), _image,
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _saving ? null : _pickImage,
+                            icon: const Icon(Icons.photo_library_outlined),
+                            label: Text(tr('pickImage')),
+                          ),
+                        ),
+                        if (_pickedBytes != null)
+                          IconButton(
+                            tooltip: tr('removeImage'),
+                            onPressed: _saving ? null : () => setState(() => _pickedBytes = null),
+                            icon: const Icon(Icons.close),
+                          ),
+                      ],
+                    ),
+                    if (_errors['image'] != null)
+                      Padding(padding: const EdgeInsets.only(top: 6), child: _errorText('image')),
+                    _field('imageUrl', tr('orUrl'), _image,
                         hint: tr('fImageHint'), keyboard: TextInputType.url, onChanged: (_) => setState(() {})),
                     _field('name', tr('fName'), _name, maxLength: 150),
                     _field('price', tr('fPrice'), _price,
@@ -172,7 +238,17 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                     FilledButton(
                       onPressed: _saving ? null : _save,
                       child: _saving
-                          ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 3))
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 10,
+                              children: [
+                                const SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
+                                ),
+                                Text(tr(_stage)),
+                              ],
+                            )
                           : Text(tr(p == null ? 'createBtn' : 'save')),
                     ),
                     const SizedBox(height: 8),

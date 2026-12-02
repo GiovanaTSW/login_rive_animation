@@ -52,3 +52,6 @@ lib/firebase_options.dart
 **/google-services.json
 **/GoogleService-Info.plist
 node_modules
+
+# Claves del asistente y de pruebas locales (no subir)
+dart_defines.json

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
@@ -19,9 +20,17 @@ final catalogVersion = ValueNotifier<int>(0);
 
 /// Cliente de la API Click & Tap (Spring Boot).
 class ApiService {
-  static String? _adminToken;
-  static bool get isAdmin => _adminToken != null;
-  static void adminLogout() => _adminToken = null;
+  /// Token de Firebase de la persona con sesión. El SDK lo renueva solo cuando vence,
+  /// y el servidor lo verifica: no hay contraseñas de administrador dentro de la app.
+  static Future<String> _idToken() async {
+    try {
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token != null) return token;
+    } on FirebaseAuthException catch (e) {
+      throw ApiException(e.code == 'network-request-failed' ? 'offline' : 'h401', 401);
+    }
+    throw const ApiException('h401', 401);
+  }
 
   static Future<dynamic> _call(String method, String path,
       {Map<String, dynamic>? body, bool auth = false}) async {
@@ -30,9 +39,7 @@ class ApiService {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
-    if (auth && _adminToken != null) {
-      request.headers['Authorization'] = 'Bearer $_adminToken';
-    }
+    if (auth) request.headers['Authorization'] = 'Bearer ${await _idToken()}';
 
     final http.Response res;
     try {
@@ -48,7 +55,6 @@ class ApiService {
     if (res.statusCode >= 200 && res.statusCode < 300) {
       return res.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));
     }
-    if (res.statusCode == 401 && auth) _adminToken = null;
     final key = switch (res.statusCode) {
       400 => 'h400',
       401 => 'h401',
@@ -77,21 +83,6 @@ class ApiService {
 
   /// GET /api/products (catálogo público).
   static Future<List<Product>> fetchProducts() => _allPages('/api/products');
-
-  /// POST /api/auth/login: el CRUD exige un token con rol ADMIN del backend.
-  static Future<void> adminLogin(String email, String password) async {
-    try {
-      final body = await _call('POST', '/api/auth/login',
-          body: {'email': email, 'password': password}) as Map<String, dynamic>;
-      if ((body['user'] as Map<String, dynamic>)['role'] != 'ADMIN') {
-        throw const ApiException('notAdmin');
-      }
-      _adminToken = body['token'] as String;
-    } on ApiException catch (e) {
-      if (e.status == 401 || e.status == 400) throw const ApiException('invalid');
-      rethrow;
-    }
-  }
 
   /// GET /api/admin/products: incluye los desactivados, que aquí se ocultan.
   static Future<List<Product>> fetchAdminProducts() async =>

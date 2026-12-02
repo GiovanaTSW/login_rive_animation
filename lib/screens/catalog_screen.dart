@@ -10,6 +10,7 @@ import '../widgets/brand.dart';
 import '../widgets/product_grid.dart';
 import '../widgets/tapi.dart';
 import '../widgets/ui.dart';
+import 'assistant_screen.dart';
 import 'product_detail_screen.dart';
 
 class CatalogScreen extends StatefulWidget {
@@ -112,15 +113,40 @@ class _CatalogScreenState extends State<CatalogScreen> {
     return list;
   }
 
-  Widget _header() => CurvedHeader(
+  /// Botón flotante del asistente de compras: un círculo claro con Tapi y sombra, justo arriba del buscador.
+  Widget _assistantButton() => Tooltip(
+        message: tr('aiTitle'),
+        child: Semantics(
+          button: true,
+          label: tr('aiTitle'),
+          child: Material(
+            color: CT.cloud,
+            shape: const CircleBorder(side: BorderSide(color: CT.primary, width: 2.5)),
+            elevation: 8,
+            shadowColor: Colors.black,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AssistantScreen())),
+              child: const SizedBox.square(
+                dimension: 56,
+                child: Padding(padding: EdgeInsets.all(5), child: TapiAvatar(size: 46)),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _header() => CurveHeader(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
-                FlowerLogo(size: 40, color: CT.periwinkle),
-                SizedBox(width: 10),
-                Wordmark(width: 80, color: CT.periwinkle),
+                const FlowerLogo(size: 40, color: CT.periwinkle),
+                const SizedBox(width: 10),
+                const Wordmark(width: 80, color: CT.periwinkle),
+                const Spacer(),
+                _assistantButton(),
               ],
             ),
             Text(tr('sub'), style: const TextStyle(color: CT.periwinkle, fontSize: 12, fontWeight: FontWeight.w600)),

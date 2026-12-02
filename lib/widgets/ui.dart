@@ -1,28 +1,98 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/app_state.dart';
 import '../core/strings.dart';
 import '../theme/ct_theme.dart';
 import 'tapi.dart';
 
+export 'curve_header.dart';
+
+/// Opción de un [PillSwitch].
+class PillOption<T> {
+  const PillOption(this.value, this.child, this.label);
+
+  final T value;
+  final Widget Function(Color color) child;
+
+  /// Texto para lectores de pantalla.
+  final String label;
+}
+
+/// Interruptor en forma de píldora (`.seg` del diseño): borde fino, fondo de
+/// superficie y la opción elegida rellena con el color primario.
+class PillSwitch<T> extends StatelessWidget {
+  const PillSwitch({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+    this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+  });
+
+  final List<PillOption<T>> options;
+  final T selected;
+  final ValueChanged<T> onChanged;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final ct = context.ct;
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: ct.surface,
+        border: Border.all(color: ct.border),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 2,
+        children: [
+          for (final o in options)
+            Semantics(
+              button: true,
+              selected: o.value == selected,
+              label: o.label,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onChanged(o.value),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: padding,
+                  decoration: BoxDecoration(
+                    color: o.value == selected ? CT.primary : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: o.child(o.value == selected ? Colors.white : ct.muted),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// ES / EN. Solo en Bienvenida, Registro y Ajustes.
 class LanguageSwitch extends StatelessWidget {
   const LanguageSwitch({super.key});
 
+  Widget _text(String text, Color color) => Text(
+        text,
+        softWrap: false,
+        style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+      );
+
   @override
-  Widget build(BuildContext context) => SegmentedButton<String>(
-        showSelectedIcon: false,
-        style: const ButtonStyle(
-          visualDensity: VisualDensity.compact,
-          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
-          textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-        ),
-        segments: const [
-          ButtonSegment(value: 'es', label: Text('Español', softWrap: false)),
-          ButtonSegment(value: 'en', label: Text('English', softWrap: false)),
+  Widget build(BuildContext context) => PillSwitch<String>(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+        options: [
+          PillOption('es', (c) => _text('Español', c), 'Español'),
+          PillOption('en', (c) => _text('English', c), 'English'),
         ],
-        selected: {appState.lang},
-        onSelectionChanged: (s) => appState.setLang(s.first),
+        selected: appState.lang,
+        onChanged: appState.setLang,
       );
 }
 
@@ -31,74 +101,60 @@ class ThemeSwitch extends StatelessWidget {
   const ThemeSwitch({super.key});
 
   @override
-  Widget build(BuildContext context) => SegmentedButton<bool>(
-        showSelectedIcon: false,
-        style: const ButtonStyle(visualDensity: VisualDensity.compact),
-        segments: [
-          ButtonSegment(value: false, icon: const Icon(Icons.light_mode_outlined), tooltip: tr('light')),
-          ButtonSegment(value: true, icon: const Icon(Icons.dark_mode_outlined), tooltip: tr('dark')),
+  Widget build(BuildContext context) => PillSwitch<bool>(
+        options: [
+          PillOption(false, (c) => Icon(Icons.light_mode_outlined, size: 18, color: c), tr('light')),
+          PillOption(true, (c) => Icon(Icons.dark_mode_outlined, size: 18, color: c), tr('dark')),
         ],
-        selected: {Theme.of(context).brightness == Brightness.dark},
-        onSelectionChanged: (s) => appState.setDark(s.first),
+        selected: Theme.of(context).brightness == Brightness.dark,
+        onChanged: appState.setDark,
       );
 }
 
-/// Botón de regreso: solo ícono.
+/// Botón de regreso: 44x44, solo ícono, esquina inferior derecha cortada.
 class CTBackButton extends StatelessWidget {
   const CTBackButton({super.key});
 
-  @override
-  Widget build(BuildContext context) => IconButton.filled(
-        tooltip: tr('back'),
-        style: IconButton.styleFrom(
-          backgroundColor: CT.primary,
-          foregroundColor: Theme.of(context).scaffoldBackgroundColor,
-          shape: RoundedRectangleBorder(borderRadius: tagRadius(14)),
-        ),
-        onPressed: () => Navigator.maybePop(context),
-        icon: const Icon(Icons.arrow_back),
-      );
-}
-
-class _CurveClipper extends CustomClipper<Path> {
-  @override
-  Path getClip(Size s) => Path()
-    ..lineTo(0, s.height - 22)
-    ..cubicTo(s.width * .25, s.height + 8, s.width * .7, s.height - 40, s.width, s.height - 16)
-    ..lineTo(s.width, 0)
-    ..close();
+  static const _chevron =
+      '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M15 5l-7 7 7 7" fill="none" '
+      'stroke="#000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   @override
-  bool shouldReclip(CustomClipper<Path> old) => false;
-}
-
-/// Encabezado azul con borde en curva.
-class CurvedHeader extends StatelessWidget {
-  const CurvedHeader({super.key, this.title, this.showBack = false, this.child});
-
-  final String? title;
-  final bool showBack;
-  final Widget? child;
-
-  @override
-  Widget build(BuildContext context) => ClipPath(
-        clipper: _CurveClipper(),
-        child: Container(
-          width: double.infinity,
-          color: context.ct.header,
-          padding: EdgeInsets.fromLTRB(18, MediaQuery.paddingOf(context).top + 12, 18, 36),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (showBack) const Padding(padding: EdgeInsets.only(bottom: 8), child: CTBackButton()),
-              if (title != null)
-                Text(title!, style: const TextStyle(color: CT.cloud, fontSize: 20, fontWeight: FontWeight.w800)),
-              ?child,
-            ],
+  Widget build(BuildContext context) => Tooltip(
+        message: tr('back'),
+        child: Semantics(
+          button: true,
+          label: tr('back'),
+          child: Material(
+            color: CT.primary,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(14),
+                topRight: Radius.circular(14),
+                bottomRight: Radius.circular(4),
+                bottomLeft: Radius.circular(14),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => Navigator.maybePop(context),
+              child: SizedBox.square(
+                dimension: 44,
+                child: Center(
+                  child: SvgPicture.string(
+                    _chevron,
+                    width: 24,
+                    height: 24,
+                    colorFilter: ColorFilter.mode(Theme.of(context).scaffoldBackgroundColor, BlendMode.srcIn),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       );
 }
+
 
 /// Imagen del producto desde Supabase Storage, con respaldo de marca.
 class ProductImage extends StatelessWidget {

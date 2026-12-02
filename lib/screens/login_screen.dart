@@ -21,38 +21,41 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _pass = TextEditingController();
+  final _emailFocus = FocusNode();
   final _passFocus = FocusNode();
+  final _tapi = TapiController();
   bool _obscure = true;
   bool _loading = false;
-  TapiMood _mood = TapiMood.idle;
 
   @override
   void initState() {
     super.initState();
-    // Tapi se tapa los ojos al escribir la contraseña.
-    _passFocus.addListener(() {
-      setState(() => _mood = _passFocus.hasFocus ? TapiMood.hide : TapiMood.idle);
+    // Tapi mira el correo mientras se escribe y se tapa los ojos con la contraseña.
+    _tapi.addListener(() {
+      if (mounted) setState(() {}); // el texto del botón cambia cuando Tapi celebra
     });
+    _emailFocus.addListener(() => _tapi.onEmailFocus(_emailFocus.hasFocus));
+    _passFocus.addListener(() => _tapi.onPasswordFocus(_passFocus.hasFocus));
   }
 
   @override
   void dispose() {
     _email.dispose();
     _pass.dispose();
+    _emailFocus.dispose();
     _passFocus.dispose();
+    _tapi.dispose();
     super.dispose();
   }
 
   void _fail(String messageKey) {
-    setState(() {
-      _loading = false;
-      _mood = TapiMood.fail;
-    });
+    setState(() => _loading = false);
+    _tapi.fail();
     showMessage(context, tr(messageKey), error: true);
   }
 
   Future<void> _succeed() async {
-    setState(() => _mood = TapiMood.ok);
+    _tapi.success();
     // Dejar que Tapi celebre antes de entrar al catálogo.
     await Future.delayed(const Duration(milliseconds: 1100));
     if (!mounted) return;
@@ -65,10 +68,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _signIn(Future<UserCredential> Function() action, {bool google = false}) async {
     FocusScope.of(context).unfocus();
-    setState(() {
-      _loading = true;
-      _mood = TapiMood.idle;
-    });
+    setState(() => _loading = true);
+    _tapi.reset();
     try {
       await action();
       if (!mounted) return;
@@ -123,13 +124,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(child: Tapi(mood: _mood, prop: 'key', size: 170)),
+                    Center(child: Tapi(controller: _tapi, prop: 'key', size: 170)),
                     Text(tr('signIn'),
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 16),
                     TextField(
                       controller: _email,
+                      focusNode: _emailFocus,
+                      onChanged: _tapi.onEmailChanged,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.email],
@@ -165,7 +168,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               dimension: 22,
                               child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
                             )
-                          : Text(tr(_mood == TapiMood.ok ? 'welcomeBack' : 'signIn')),
+                          : Text(tr(_tapi.mood == TapiMood.ok ? 'welcomeBack' : 'signIn')),
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 10),
