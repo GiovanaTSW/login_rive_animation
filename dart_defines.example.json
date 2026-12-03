@@ -1,5 +1,4 @@
 {
   "GEMINI_API_KEY": "pega_aqui_tu_clave",
-  "SUPABASE_URL": "https://TU-PROYECTO.supabase.co",
-  "SUPABASE_ANON_KEY": "pega_aqui_tu_anon_key"
+  "SPOTIFY_CLIENT_ID": "pega_aqui_tu_client_id"
 }

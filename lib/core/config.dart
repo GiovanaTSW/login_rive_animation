@@ -46,4 +46,16 @@ bool get supabaseConfigured =>
 const geminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
 
 /// Cambia de modelo sin tocar código: --dart-define=GEMINI_MODEL=nombre-del-modelo
-const geminiModel = String.fromEnvironment('GEMINI_MODEL', defaultValue: 'gemini-2.5-flash');
+/// Si el modelo principal está saturado o ya no existe, se intenta una vez con [geminiFallbackModel].
+const geminiModel = String.fromEnvironment('GEMINI_MODEL', defaultValue: 'gemini-flash-lite-latest');
+const geminiFallbackModel = 'gemini-3.1-flash-lite';
+
+/// Inicio de sesión con Spotify (OAuth 2.0 con PKCE: solo el Client ID, sin Client Secret).
+///   --dart-define=SPOTIFY_CLIENT_ID=tu_client_id
+/// En el panel de Spotify debe estar registrada la Redirect URI [spotifyRedirectUri].
+const spotifyClientId = String.fromEnvironment('SPOTIFY_CLIENT_ID');
+///
+/// Plan B, solo si Spotify rechaza esa URI: --dart-define=SPOTIFY_CALLBACK_SCHEME=com.example.loginriveanimation
+/// (también está declarado en AndroidManifest.xml) y registra com.example.loginriveanimation://callback.
+const spotifyCallbackScheme = String.fromEnvironment('SPOTIFY_CALLBACK_SCHEME', defaultValue: 'clickandtap');
+const spotifyRedirectUri = '$spotifyCallbackScheme://callback';

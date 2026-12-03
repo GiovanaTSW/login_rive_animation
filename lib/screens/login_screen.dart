@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/strings.dart';
+import '../services/spotify_auth.dart';
+import '../widgets/spotify_icon.dart';
 import '../widgets/tapi.dart';
 import '../widgets/ui.dart';
 import 'forgot_password_screen.dart';
@@ -26,6 +28,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _tapi = TapiController();
   bool _obscure = true;
   bool _loading = false;
+  bool _spotifyBusy = false;
 
   @override
   void initState() {
@@ -72,6 +75,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _tapi.reset();
     try {
       await action();
+      await spotifySession.clear(); // una sola sesión a la vez
       if (!mounted) return;
       await _succeed();
     } on FirebaseAuthException catch (e) {
@@ -109,6 +113,31 @@ class _LoginScreenState extends State<LoginScreen> {
           : FirebaseAuth.instance.signInWithProvider(provider),
       google: true,
     );
+  }
+
+  /// Spotify con PKCE, sin pasar por Firebase.
+  Future<void> _onSpotify() async {
+    if (_loading) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _loading = true;
+      _spotifyBusy = true;
+    });
+    _tapi.reset();
+    try {
+      final profile = await SpotifyAuth().signIn();
+      // Una sola sesión a la vez: si había una de Firebase (por ejemplo la de administrador), se cierra.
+      await FirebaseAuth.instance.signOut();
+      await spotifySession.start(profile);
+      if (!mounted) return;
+      await _succeed();
+    } on SpotifyException catch (e) {
+      if (mounted) _fail(e.messageKey);
+    } catch (_) {
+      if (mounted) _fail('spotifyFail');
+    } finally {
+      if (mounted && _tapi.mood != TapiMood.ok) setState(() => _spotifyBusy = false);
+    }
   }
 
   void _open(Widget screen) => Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
@@ -163,7 +192,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     FilledButton(
                       onPressed: _onLogin,
-                      child: _loading
+                      child: _loading && !_spotifyBusy && _tapi.mood != TapiMood.ok
                           ? const SizedBox.square(
                               dimension: 22,
                               child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
@@ -178,6 +207,17 @@ class _LoginScreenState extends State<LoginScreen> {
                       onPressed: _onGoogle,
                       icon: const Text('G', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                       label: Text(tr('google')),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _onSpotify,
+                      icon: _spotifyBusy
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF1DB954)),
+                            )
+                          : const SpotifyIcon(),
+                      label: Text(tr('spotify')),
                     ),
                     const SizedBox(height: 8),
                     Wrap(

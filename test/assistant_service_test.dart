@@ -131,6 +131,24 @@ void main() {
     );
   });
 
+  test('si el modelo principal está saturado se usa una vez el de respaldo', () async {
+    final models = <String>[];
+    final service = AssistantService(
+      apiKey: 'k',
+      model: 'principal',
+      client: MockClient((request) async {
+        models.add(request.url.pathSegments.last.split(':').first);
+        return models.length == 1
+            ? http.Response('', 503)
+            : http.Response(replyJson('listo'), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+      }),
+    );
+
+    expect(await service.ask(history: [const ChatMessage.user('hola')], catalog: catalog), 'listo');
+    expect(models, hasLength(2));
+    expect(models.first, 'principal');
+  });
+
   test('los errores del servicio se convierten en mensajes amables', () async {
     Future<String> keyFor(http.Response Function() response) async {
       final service = AssistantService(apiKey: 'k', client: MockClient((_) async => response()));
@@ -147,6 +165,7 @@ void main() {
     expect(await keyFor(() => http.Response('{"error":{"message":"API key not valid."}}', 400)), 'aiKey');
     expect(await keyFor(() => http.Response('', 404)), 'aiModel');
     expect(await keyFor(() => http.Response('', 500)), 'aiFail');
+    expect(await keyFor(() => http.Response('', 503)), 'aiBusy');
     expect(await keyFor(() => http.Response('{"candidates":[]}', 200)), 'aiFail');
     expect(await keyFor(() => throw http.ClientException('Failed to fetch')), 'aiOffline');
   });

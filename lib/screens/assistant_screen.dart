@@ -90,8 +90,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
     } catch (_) {
       if (mounted) setState(() => _messages.add(const ChatMessage.error('aiFail')));
     } finally {
-      if (mounted) setState(() => _loading = false);
-      _scrollToEnd();
+      if (mounted) {
+        setState(() => _loading = false);
+        _scrollToEnd();
+      }
     }
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../core/session.dart';
 import '../core/strings.dart';
 import '../services/cart.dart';
+import '../services/spotify_auth.dart';
 import '../theme/ct_theme.dart';
 import '../widgets/ui.dart';
 import 'login_screen.dart';
@@ -21,6 +22,7 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _signOut(BuildContext context) async {
     if (!await confirm(context, title: tr('outQ'), body: tr('outD'), yes: tr('yesOut'))) return;
     await FirebaseAuth.instance.signOut();
+    await spotifySession.clear();
     if (context.mounted) _leave(context, const LoginScreen());
   }
 
@@ -44,8 +46,12 @@ class SettingsScreen extends StatelessWidget {
       );
 
   Widget _profile(BuildContext context, User? user) {
-    final email = user?.email ?? '';
-    final name = (user?.displayName?.isNotEmpty ?? false) ? user!.displayName! : email.split('@').first;
+    // Sin usuario de Firebase, los datos vienen de la sesión de Spotify.
+    final spotify = user == null ? spotifySession.profile : null;
+    final email = user?.email ?? (spotify == null || spotify.email.isEmpty ? tr('noEmail') : spotify.email);
+    final name = spotify?.name ??
+        ((user?.displayName?.isNotEmpty ?? false) ? user!.displayName! : email.split('@').first);
+    final photo = user?.photoURL ?? (spotify?.imageUrl.isNotEmpty ?? false ? spotify!.imageUrl : null);
     final initial = name.isEmpty ? '?' : name.substring(0, 1).toUpperCase();
     final created = user?.metadata.creationTime;
     String two(int n) => n.toString().padLeft(2, '0');
@@ -63,11 +69,11 @@ class SettingsScreen extends StatelessWidget {
                 height: 56,
                 color: CT.indigo,
                 alignment: Alignment.center,
-                child: user?.photoURL == null
+                child: photo == null
                     ? Text(initial,
                         style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800))
                     : Image.network(
-                        user!.photoURL!,
+                        photo,
                         width: 56,
                         height: 56,
                         fit: BoxFit.cover,
@@ -83,11 +89,14 @@ class SettingsScreen extends StatelessWidget {
                   Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
                   Text(email, style: TextStyle(color: context.ct.muted, fontSize: 13)),
                   const SizedBox(height: 6),
-                  SelectableText('${tr('uid')}: ${user?.uid ?? '-'}',
+                  SelectableText(
+                      spotify != null ? '${tr('spotifyId')}: ${spotify.id}' : '${tr('uid')}: ${user?.uid ?? '-'}',
                       style: TextStyle(color: context.ct.muted, fontSize: 11)),
                   if (created != null)
                     Text('${tr('since')}: ${two(created.day)}/${two(created.month)}/${created.year}',
                         style: TextStyle(color: context.ct.muted, fontSize: 11)),
+                  if (spotify != null)
+                    Text(tr('spotifyAccount'), style: TextStyle(color: context.ct.muted, fontSize: 11)),
                   const SizedBox(height: 8),
                   _rolePill(),
                 ],
@@ -137,6 +146,8 @@ class SettingsScreen extends StatelessWidget {
                     title: Text(tr('logout')),
                     onTap: () => _signOut(context),
                   ),
+                  // Eliminar cuenta es de Firebase; una sesión de Spotify solo se cierra.
+                  if (FirebaseAuth.instance.currentUser != null)
                   ListTile(
                     leading: Icon(Icons.delete_forever_outlined, color: context.ct.danger),
                     title: Text(tr('delAcc'), style: TextStyle(color: context.ct.danger)),

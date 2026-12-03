@@ -135,7 +135,6 @@ ${catalogContext(catalog)}''';
     final contents = buildContents(history);
     if (contents.isEmpty || contents.last['role'] != 'user') throw const ApiException('aiFail');
 
-    final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_model:generateContent');
     final body = jsonEncode({
       'systemInstruction': {
         'parts': [
@@ -145,15 +144,11 @@ ${catalogContext(catalog)}''';
       'contents': contents,
       'generationConfig': {'temperature': 0.3},
     });
-    // La clave va en un encabezado, no en la URL, para que no quede en registros ni historiales.
-    final headers = {'Content-Type': 'application/json', 'x-goog-api-key': _apiKey.trim()};
 
-    final http.Response res;
-    try {
-      res = await (client?.post ?? http.post)(uri, headers: headers, body: body)
-          .timeout(const Duration(seconds: 40));
-    } catch (_) {
-      throw const ApiException('aiOffline');
+    var res = await _post(_model, body);
+    // Modelo saturado, sin cuota o retirado: un solo intento con el de respaldo.
+    if (const {404, 429, 503}.contains(res.statusCode) && _model != geminiFallbackModel) {
+      res = await _post(geminiFallbackModel, body);
     }
 
     if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -175,6 +170,18 @@ ${catalogContext(catalog)}''';
     throw const ApiException('aiFail');
   }
 
+  Future<http.Response> _post(String model, String body) async {
+    final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent');
+    // La clave va en un encabezado, no en la URL, para que no quede en registros ni historiales.
+    final headers = {'Content-Type': 'application/json', 'x-goog-api-key': _apiKey.trim()};
+    try {
+      return await (client?.post ?? http.post)(uri, headers: headers, body: body)
+          .timeout(const Duration(seconds: 40));
+    } catch (_) {
+      throw const ApiException('aiOffline');
+    }
+  }
+
   static String _errorKey(http.Response res) {
     switch (res.statusCode) {
       case 401:
@@ -183,6 +190,7 @@ ${catalogContext(catalog)}''';
       case 404:
         return 'aiModel';
       case 429:
+      case 503:
         return 'aiBusy';
       case 400:
         // Gemini responde 400 cuando la clave no es válida.

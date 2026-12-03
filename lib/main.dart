@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -7,20 +8,25 @@ import 'core/app_state.dart';
 import 'firebase_options.dart';
 import 'screens/home_shell.dart';
 import 'screens/welcome_screen.dart';
+import 'services/spotify_auth.dart';
 import 'theme/ct_theme.dart';
 
 Future<void> main() async {
   // Encender el puente nativo antes de usar Firebase
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Inicializar Firebase usando las credenciales de firebase_options.dart
-  await Firebase.initializeApp(options: firebaseOptions);
+  // Android usa android/app/google-services.json (la app registrada con SHA-1 para Google Sign-In).
+  // Pasarle ahí las opciones web causa [core/duplicate-app] y la app no arranca.
+  // Web y las demás plataformas usan firebase_options.dart.
+  final nativeConfig = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  await Firebase.initializeApp(options: nativeConfig ? null : firebaseOptions);
   await appState.load();
+  await spotifySession.load();
 
   // Esperar a que Firebase restaure la sesión guardada (importante en web).
   final user = await FirebaseAuth.instance.authStateChanges().first;
 
-  runApp(MyApp(signedIn: user != null));
+  runApp(MyApp(signedIn: user != null || spotifySession.active));
 }
 
 class MyApp extends StatefulWidget {

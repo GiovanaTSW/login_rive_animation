@@ -214,6 +214,17 @@ const _strings = <String, List<String>>{
   'aiModel': ['El modelo del asistente no existe. Revisa GEMINI_MODEL.', 'The assistant model does not exist. Check GEMINI_MODEL.'],
   'aiFail': ['El asistente no pudo responder. Inténtalo de nuevo.', 'The assistant could not answer. Try again.'],
 
+  // Spotify
+  'spotify': ['Continuar con Spotify', 'Continue with Spotify'],
+  'spotifyCancel': ['Cancelaste el inicio con Spotify.', 'You cancelled the Spotify sign-in.'],
+  'spotifyFail': ['No pudimos iniciar con Spotify. Inténtalo de nuevo.', 'We could not sign in with Spotify. Try again.'],
+  'spotifyMissing': ['Falta configurar SPOTIFY_CLIENT_ID al correr la app.', 'SPOTIFY_CLIENT_ID is missing when running the app.'],
+  'spotifyForbidden': ['Spotify no autorizó esta cuenta. Agrégala en “User Management” de tu app de Spotify.', 'Spotify did not allow this account. Add it under “User Management” in your Spotify app.'],
+  'spotifyWeb': ['El inicio con Spotify está disponible en la app de Android.', 'Spotify sign-in is available in the Android app.'],
+  'spotifyId': ['ID de Spotify', 'Spotify ID'],
+  'spotifyAccount': ['Sesión iniciada con Spotify', 'Signed in with Spotify'],
+  'noEmail': ['Correo no disponible', 'Email not available'],
+
   // errores del servidor
   'h400': ['Revisa los datos e inténtalo de nuevo.', 'Check the details and try again.'],
   'h401': ['Tu sesión terminó. Inicia sesión otra vez.', 'Your session ended. Sign in again.'],

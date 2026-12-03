@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/session.dart';
 import '../core/strings.dart';
 import '../services/cart.dart';
+import '../services/spotify_auth.dart';
 import '../theme/ct_theme.dart';
 import 'admin_screen.dart';
 import 'cart_screen.dart';
@@ -26,7 +27,8 @@ class HomeShell extends StatelessWidget {
         builder: (context, snapshot) {
           final user = snapshot.data;
           final role = roleFor(user);
-          return _Shell(key: ValueKey('${user?.uid}-${role.name}'), role: role);
+          // Sin usuario de Firebase puede haber una sesión de Spotify, que siempre es de cliente.
+          return _Shell(key: ValueKey('${user?.uid ?? spotifySession.profile?.id}-${role.name}'), role: role);
         },
       );
 }
